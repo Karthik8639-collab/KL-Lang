@@ -1,3 +1,6 @@
+> **Historical Pre-v1.0.0 Document:** This conceptual guide predates `v1.0.0` and contains outdated framing and unverified pre-v1.0.0 benchmark numbers.
+> See [README.md](README.md) and [benchmarks/run_bench.py](benchmarks/run_bench.py) for verified `v1.0.0` behavior and measured outputs.
+
 # 📘 KL Explained Simply: The Complete Concept Guide
 
 > **How to explain KL (`.kl`) to anyone—from a high school classmate to a tech CEO.**  

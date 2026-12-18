@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "kl-engine"
 version = "1.0.0"
-description = "Typed AI Agent IDL, 8-byte aligned binary VTable codec, fixed-point Decimal, and AST-sandboxed runner"
+description = "Python-first typed IDL, AST-sandboxed policy guard, and experimental .klb frame format for validating AI agent tool calls"
 readme = "README.md"
 requires-python = ">=3.9"
 authors = [

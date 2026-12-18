@@ -4,17 +4,17 @@
 [![Release v1.0.0](https://img.shields.io/badge/release-v1.0.0-blue.svg)](CHANGELOG.md)
 [![License: Apache-2.0 (pyproject.toml)](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](pyproject.toml)
 
-KL-Lang is a zero-dependency Python Interface Definition Language (`.kl`) and binary VTable codec (`.klb`) for validating AI agent tool arguments with fixed-point `Decimal` math and an AST-sandboxed action runner. It compiles a single schema/guard contract into multi-language type definitions, OpenAI/MCP tool schemas, sealed binary frames, and a minimal WebAssembly guard module.
+A Python-first typed IDL, AST-sandboxed policy guard, and experimental `.klb` frame format for validating AI agent tool calls—with multi-target schema export stubs and minimal single-threshold WASM guard generation.
 
 ---
 
 ## What KL-Lang v1.0.0 Can Do Right Now
 
-- **Typed IDL & Multi-Target Codegen (`kl/engine.py`, `kl/agent_bridge.py`):** Generates Python dataclasses, Rust `serde` structs, TypeScript interfaces, Go structs, OpenAI Function Calling JSON, and Anthropic MCP tool schemas from `.kl` contracts.
-- **Sealed `.klb` Binary VTable Codec (`KLCodec`):** Encodes `@1`, `@2` tagged fields at 8-byte aligned offsets with a 32-byte SHA-256 schema seal, enforces `expected_seal` verification on decode, handles `List<T>` / `Map<K, V>` alignment, and rejects corrupt headers/truncations.
+- **Typed IDL & Schema/Type Export Stubs (`kl/engine.py`, `kl/agent_bridge.py`):** Generates Python dataclasses, Rust `serde` structs, TypeScript interfaces, Go structs, OpenAI Function Calling JSON, and Anthropic MCP tool schemas from single-`SCHEMA`, single-parameter `ACTION` `.kl` contracts.
+- **Experimental `.klb` Binary VTable Frame (`KLCodec`):** Encodes `@1`, `@2` tagged fields at 8-byte aligned offsets with a 32-byte SHA-256 schema seal, enforces `expected_seal` verification on decode, handles `List<T>` / `Map<K, V>` alignment, and rejects corrupt headers/truncations.
 - **Exact Fixed-Point `KLDecimal`:** 64-bit mantissa + 8-bit scale scalar backed by Python `decimal.Decimal` (`KLDecimal("0.1") + KLDecimal("0.2") == KLDecimal("0.3")`).
-- **AST-Validated Sandbox (`KLCapabilitySandbox`):** Evaluates `GUARD`, `LET`, and `RETURN` expressions via Python `ast` interpretation with node/depth/compute caps and blocked dunder/attribute/import escapes—zero raw `eval()` in `KLActionRunner`.
-- **Micro-WASM Guard Emitter (`KLWasmEmitter`):** Emits a 62-byte W3C WebAssembly `validate_guard(f32) -> i32` module verified in Node.js V8 (`tests/check_wasm.py`).
+- **AST-Validated Policy Guard (`KLCapabilitySandbox`):** Evaluates `GUARD`, `LET`, and `RETURN` expressions via pure-Python `ast` interpretation with node/depth/compute caps and blocked dunder/attribute/import escapes—zero raw `eval()` in `KLActionRunner`.
+- **Single-Threshold `f32` WASM Guard Module (`KLWasmEmitter`):** Emits a 62-byte W3C WebAssembly `validate_guard(f32) -> i32` module verified in Node.js V8 (`tests/check_wasm.py`).
 - **JSON ↔ `.klb` Gateway & MCP Demo (`KLGateway`):** Transcodes LLM JSON payloads into sealed `.klb` frames, enforces `GUARD` rules, and returns structured `SUCCESS` / `GUARD_VIOLATION` responses (`examples/06_ai_agent_mcp_demo.py`).
 
 ---
@@ -34,7 +34,7 @@ python examples/06_ai_agent_mcp_demo.py
 
 > **Windows note:** If `kl` is not recognized after `pip install -e .` because Python's `Scripts\` folder is not on `PATH`, use `python -m kl ...` (for example `python -m kl build examples/01_ai_guard.kl`).
 
-*(Optional, requires Node.js 20+)* Verify the emitted `.wasm` guard executes in V8:
+*(Optional, requires Node.js 20+)* Verify the emitted single-threshold `f32` `.wasm` guard executes in V8:
 ```bash
 python tests/check_wasm.py
 ```
@@ -78,17 +78,18 @@ See [CHANGELOG.md](CHANGELOG.md) for full details:
 ## Current Limitations & Roadmap
 
 **What it doesn't do yet:**
-- Pure-Python AST execution (~583 ops/sec) is suited for control-plane validation, not high-frequency data planes.
-- `KLCompiler.parse_kl_source()` uses regular expressions for single-`SCHEMA`, single-parameter `ACTION` contracts rather than a full tokenizer/grammar.
-- Generated `.rs`, `.ts`, and `.go` files emit type structs/interfaces only (not binary `.klb` codecs) and are not compiled in CI yet.
-- `KLWasmEmitter` emits a single `f32` numeric threshold check (`validate_guard`), not full `ACTION` bodies or `Decimal` math.
+- **Pure-Python Execution Throughput:** AST-interpreted execution (~583 ops/sec) is suited for control-plane tool validation, not high-frequency C/Rust data planes.
+- **Regex-Based `.kl` Parser:** `KLCompiler.parse_kl_source()` uses regular expressions for single-`SCHEMA`, single-parameter `ACTION` contracts rather than a full tokenizer/grammar.
+- **Small-Payload Binary Overhead:** Fixed `.klb` framing (8B prefix + 44B header w/ 32B seal + 8B VTable slots) makes small 4-field packets (`137B`) larger than compact JSON (`85B`).
+- **Schema/Type Export Stubs Only:** Generated `.rs`, `.ts`, `.go`, and `.py` files emit data definitions (`struct`/`interface`/`dataclass`) without binary `.klb` codecs, and are not compiled in CI yet.
+- **Single-Threshold `f32` WASM Guard:** `KLWasmEmitter` emits a single `f32` numeric comparison (`validate_guard`), not full `ACTION` bodies or `Decimal` math.
 
 **Planned Next (v1.x):**
 - Publish `kl-engine` to PyPI for one-command `pip install kl-engine`.
 - Optional compiled Rust/C codec core for higher wire throughput.
 - Live stdio/HTTP MCP server wrapper around `KLAgentBridge` and `KLGateway`.
 - Full lexer/parser supporting multi-argument actions and nested expressions.
-- Compile-checking generated `.rs`, `.ts`, and `.go` outputs directly inside CI.
+- Compile-checking generated `.rs`, `.ts`, and `.go` schema stubs directly inside CI.
 
 ---
 
