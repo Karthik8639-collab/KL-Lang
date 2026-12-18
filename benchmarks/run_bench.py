@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Reproducible benchmark and deterministic fuzz suite for KL-Lang v1.0.0."""
 
 import argparse

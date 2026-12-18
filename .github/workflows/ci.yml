@@ -47,5 +47,4 @@ jobs:
           python benchmarks/run_bench.py --iterations 2000 --fuzz-cases 1000
 
       - name: Verify emitted WASM guard executes in Node.js V8
-        run: |
-          python -c "import pathlib, shutil, subprocess, tempfile; d = pathlib.Path(tempfile.mkdtemp()); src = d / '01_ai_guard.kl'; shutil.copyfile('examples/01_ai_guard.kl', src); subprocess.run(['kl', 'build', str(src)], check=True); js = d / 'check.mjs'; js.write_text('import fs from \"node:fs\";\nconst buf = fs.readFileSync(process.argv[1]);\nconst { instance } = await WebAssembly.instantiate(buf);\nconst ok = instance.exports.validate_guard(0.5);\nconst fail = instance.exports.validate_guard(0.95);\nconsole.log({ ok, fail });\nif (ok !== 1 || fail !== 0) process.exit(1);\n'); subprocess.run(['node', str(js), str(d / '01_ai_guard.wasm')], check=True); shutil.rmtree(d)"
+        run: python tests/check_wasm.py

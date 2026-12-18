@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 KL Protocol CLI Toolchain v1.0.0 (AI Agent IDL & Binary Wire Engine)
 Multi-Target Code Generation (Python, Rust, TypeScript, Go), OpenAI & MCP Adapters, JSON Transcoder Gateway

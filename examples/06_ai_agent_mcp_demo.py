@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 KL v1.0.0 Protocol Demo: End-to-End AI Agent Tool Calling & Anthropic MCP Adapter
 Demonstrates parsing a KL contract, exporting OpenAI & Anthropic MCP tool definitions,
