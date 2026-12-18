@@ -4,9 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kl-engine"
-version = "10.5.0"
-description = "Universal AI Agent Protocol & Industrial IDL with Fixed-Point Decimal and AST Sandbox"
+version = "1.0.0"
+description = "Typed AI Agent IDL, 8-byte aligned binary VTable codec, fixed-point Decimal, and AST-sandboxed runner"
 readme = "README.md"
+requires-python = ">=3.9"
 authors = [
   { name = "Karthik & Collaborators", email = "collab@kl-lang.org" }
 ]
@@ -18,8 +19,11 @@ classifiers = [
     "Topic :: Software Development :: Compilers",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
-keywords = ["ai-agent", "mcp", "protocol", "idl", "protobuf", "decimal", "sandbox", "wasm"]
+keywords = ["ai-agent", "mcp", "protocol", "idl", "fixed-point", "sandbox", "wasm"]
 dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0", "ruff>=0.4"]
 
 [project.urls]
 Homepage = "https://github.com/Karthik8639-collab/KL-Lang"
@@ -27,3 +31,13 @@ Documentation = "https://github.com/Karthik8639-collab/KL-Lang#readme"
 
 [project.scripts]
 kl = "kl.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["kl*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"

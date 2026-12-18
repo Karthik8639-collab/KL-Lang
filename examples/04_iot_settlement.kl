@@ -1,16 +1,15 @@
 SCHEMA SettlementTransaction {
-    account_id: String,
-    amount: Float,
-    fee_rate: Float,
-    authorized: Bool
+    @1 account_id: String,
+    @2 amount: Decimal,
+    @3 fee_rate: Decimal,
+    @4 authorized: Bool,
+    @5 audit_metadata: Optional<Map<String, String>>
 }
 
-ACTION ProcessSettlement(tx: SettlementTransaction) -> Float {
-    GUARD tx.amount > 0.0 ELSE FAIL("Invalid settlement value");
-    GUARD tx.authorized == true ELSE FAIL("Unauthorized transaction origin");
-    ```python
-    fee = context['amount'] * context['fee_rate']
-    result = {"net_settlement": round(context['amount'] - fee, 2)}
-    ```
-    RETURN result.net_settlement;
+ACTION ProcessSettlement(tx: SettlementTransaction) -> Result<Decimal, SettlementError> {
+    GUARD tx.amount > 0.0d ELSE FAIL(InvalidAmount, "Settlement must be positive");
+    GUARD tx.authorized == true ELSE FAIL(UnauthorizedOrigin, "Signature missing");
+    LET fee = tx.amount * tx.fee_rate;
+    LET net_settlement = tx.amount - fee;
+    RETURN net_settlement;
 }

@@ -2,23 +2,24 @@
 KL Framework Adapters v10.5
 One-line drop-in adapters for LangChain, OpenAI Function Calling, and Anthropic MCP AI Agents.
 """
-from typing import Any, Callable, Dict
+from __future__ import annotations
+
+from typing import Callable
+
 try:
-    from .engine import KLCompiler, KLDecimal, KLGuardError
     from .agent_bridge import KLAgentBridge
-    from .gateway import KLGateway
+    from .engine import KLCompiler
 except ImportError:
-    from engine import KLCompiler, KLDecimal, KLGuardError
     from agent_bridge import KLAgentBridge
-    from gateway import KLGateway
+    from engine import KLCompiler
 
 
 class KLLangChainTool:
     """Drop-in LangChain Tool wrapper that enforces KL sandboxed GUARD rules and Decimal precision."""
-    def __init__(self, kl_source: str, handler_fn: Callable = None):
+    def __init__(self, kl_source: str, handler_fn: Callable | None = None):
         self.parsed_ast = KLCompiler.parse_kl_source(kl_source)
         self.schema_name = self.parsed_ast["schema_name"]
-        self.action_name = self.parsed_ast.get("action_name", f"Execute{self.schema_name}")
+        self.action_name = self.parsed_ast.get("action_name") or f"Execute{self.schema_name}"
         self.handler_fn = handler_fn
         self.openai_schema = KLAgentBridge.export_openai_function_schema(self.parsed_ast)
 

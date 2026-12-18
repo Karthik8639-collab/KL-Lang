@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 """
-KL Industrial CLI Toolchain v10.5 (Industrial Protocol Engine & AI Agent IDL)
+KL Protocol CLI Toolchain v1.0.0 (AI Agent IDL & Binary Wire Engine)
 Multi-Target Code Generation (Python, Rust, TypeScript, Go), OpenAI & MCP Adapters, JSON Transcoder Gateway
-Features: Domain-Aware Realistic Sample Payload Generator for Binary .klb Builds & 13 Formal Spec Checks
 """
-import sys
-import os
 import json
-import time
+import os
+import sys
 
 if sys.platform == "win32":
     try:
@@ -17,12 +15,28 @@ if sys.platform == "win32":
         pass
 
 try:
-    from .engine import KLCodec, KLWasmEmitter, KLCompiler, KLCapabilitySandbox, KLActionRunner, KLDecimal, KLGuardError
     from .agent_bridge import KLAgentBridge
+    from .engine import (
+        KLActionRunner,
+        KLCapabilitySandbox,
+        KLCodec,
+        KLCompiler,
+        KLDecimal,
+        KLGuardError,
+        KLWasmEmitter,
+    )
     from .gateway import KLGateway
 except ImportError:
-    from engine import KLCodec, KLWasmEmitter, KLCompiler, KLCapabilitySandbox, KLActionRunner, KLDecimal, KLGuardError
     from agent_bridge import KLAgentBridge
+    from engine import (
+        KLActionRunner,
+        KLCapabilitySandbox,
+        KLCodec,
+        KLCompiler,
+        KLDecimal,
+        KLGuardError,
+        KLWasmEmitter,
+    )
     from gateway import KLGateway
 
 
@@ -101,7 +115,7 @@ def run_build(target_path: str):
         print(f"Error: Target file must have a '.kl' extension (got '{target_path}').")
         sys.exit(1)
 
-    print(f"⚡ [KL Protocol Compiler v10.5] Building '{target_path}'...")
+    print(f"[KL Compiler v1.0.0] Building '{target_path}'...")
     with open(target_path, "r", encoding="utf-8") as f:
         src = f.read()
 
@@ -154,7 +168,7 @@ def run_build(target_path: str):
 
 def run_tests():
     print("==================================================================")
-    print("        RUNNING KL INDUSTRIAL VERIFICATION AUDIT SUITE v10.5      ")
+    print("           RUNNING KL VERIFICATION TEST SUITE v1.0.0            ")
     print("==================================================================")
 
     # 1. Decimal Fixed-Point Precision Test
@@ -254,7 +268,7 @@ def run_tests():
     print("[✓] W3C WebAssembly Specification (0x0A) : PASSED")
 
     # 9. Multi-Target Transpiler Test (TypeScript & Go)
-    py, rs, ts, go = KLCompiler.transpile_targets(parsed_04)
+    _py, _rs, ts, go = KLCompiler.transpile_targets(parsed_04)
     assert "export interface SettlementTransaction" in ts, "TypeScript transpilation failed"
     assert "type SettlementTransaction struct" in go, "Go transpilation failed"
     print("[✓] Multi-Target Code Generator (TS & Go): PASSED")
@@ -286,9 +300,9 @@ def run_tests():
 
     # 13. LangChain & OpenAI 1-Line Framework Adapters Test
     try:
-        from .frameworks import KLLangChainTool, KLOpenAIAdapter
+        from .frameworks import KLLangChainTool
     except ImportError:
-        from frameworks import KLLangChainTool, KLOpenAIAdapter
+        from frameworks import KLLangChainTool
 
     lc_tool = KLLangChainTool(source_04)
     assert lc_tool.name == "ProcessSettlement", "LangChain tool name mismatch"
@@ -298,7 +312,7 @@ def run_tests():
     print("[✓] LangChain & OpenAI 1-Line Adapters  : PASSED")
 
     print("==================================================================")
-    print("VERDICT: ALL 13 FORMAL SPECIFICATION CHECKS PASSED (100/100)")
+    print("VERDICT: ALL 13 SPECIFICATION CHECKS PASSED")
     print("==================================================================")
 
 

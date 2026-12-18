@@ -3,13 +3,7 @@ KL AI Agent & Model Context Protocol (MCP) Adapter v10.5
 Exports KL schemas to OpenAI Function Calling and Anthropic MCP Tool Definitions,
 and executes AI tool calls safely via the Anti-DoS Capability Sandbox.
 """
-import json
-import copy
-from typing import Dict, Any
-try:
-    from .engine import KLCodec, KLCompiler, KLActionRunner, KLDecimal, KLGuardError
-except ImportError:
-    from engine import KLCodec, KLCompiler, KLActionRunner, KLDecimal, KLGuardError
+from .engine import KLActionRunner, KLDecimal, KLGuardError
 
 
 class KLAgentBridge:
@@ -138,7 +132,7 @@ class KLAgentBridge:
                 "error_code": ge.error_code,
                 "message": ge.message
             }
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             return {
                 "status": "EXECUTION_ERROR",
                 "error_code": "InternalRuntimeFault",

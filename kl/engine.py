@@ -2,14 +2,18 @@
 KL Core Compiler & Execution Engine v10.5 (Industrial Protocol Engine & AI Agent IDL)
 Tag-Based VTable Codec, Fixed-Point Decimal, Schema Evolution, Capability Sandbox & Action VM
 """
-import struct
-import hashlib
-import time
+from __future__ import annotations
+
 import ast
-import re
 import copy
 import decimal
+import hashlib
+import hmac
+import operator
+import re
+import struct
 from types import MappingProxyType
+
 
 # ------------------------------------------------------------------------------
 # 1. FIXED-POINT SCALAR & STRUCTURED EXCEPTIONS
@@ -19,7 +23,7 @@ class KLDecimal:
     Fixed-point 64-bit mantissa + 8-bit scale factor scalar.
     Eliminates IEEE-754 floating point rounding drift for financial & billing logic.
     """
-    def __init__(self, value=0, scale: int = None):
+    def __init__(self, value=0, scale: int | None = None):
         if isinstance(value, KLDecimal):
             self.mantissa = value.mantissa
             self.scale = value.scale
@@ -59,7 +63,7 @@ class KLDecimal:
         return str(int(d))
 
     def __repr__(self):
-        return f"KLDecimal('{str(self)}')"
+        return f"KLDecimal('{self!s}')"
 
     def _oper_decimal(self, other):
         if isinstance(other, KLDecimal):
@@ -118,7 +122,7 @@ class KLDecimal:
         try:
             other_d, _ = self._oper_decimal(other)
             return self.to_decimal() == other_d
-        except Exception:
+        except (ValueError, TypeError, decimal.InvalidOperation):
             return False
 
     def __lt__(self, other):
@@ -152,16 +156,33 @@ class KLGuardError(PermissionError):
 class KLSandboxValidator(ast.NodeVisitor):
     DISALLOWED_NODES = (
         ast.Import, ast.ImportFrom, ast.Global, ast.Nonlocal,
-        ast.While, ast.AsyncFunctionDef, ast.AsyncFor, ast.AsyncWith,
+        ast.While, ast.For, ast.AsyncFunctionDef, ast.AsyncFor, ast.AsyncWith,
         ast.Yield, ast.YieldFrom, ast.Lambda, ast.ClassDef,
-        ast.Delete, ast.With
+        ast.Delete, ast.With, ast.ListComp, ast.SetComp,
+        ast.DictComp, ast.GeneratorExp, ast.NamedExpr, ast.Await,
+        ast.Starred, ast.JoinedStr, ast.FormattedValue,
     )
+    BLOCKED_ATTRS = frozenset({
+        "clear", "update", "pop", "popitem", "setdefault",
+        "mro", "gi_frame", "cr_frame", "ag_frame", "f_globals",
+        "f_locals", "f_builtins", "func_globals", "format", "format_map",
+    })
+    RESTRICTED_NAMES = frozenset({
+        "__builtins__", "__import__", "eval", "exec", "open",
+        "compile", "getattr", "setattr", "delattr", "globals",
+        "locals", "vars", "dir", "breakpoint", "input",
+    })
+    ALLOWED_CALLS = frozenset({
+        "abs", "round", "min", "max", "len",
+        "int", "float", "str", "bool", "KLDecimal",
+    })
 
-    def __init__(self, max_nodes=200, max_depth=15):
+    def __init__(self, max_nodes=200, max_depth=15, expr_only=False):
         self.node_count = 0
         self.max_nodes = max_nodes
         self.max_depth = max_depth
         self.current_depth = 0
+        self.expr_only = expr_only
 
     def visit(self, node):
         self.node_count += 1
@@ -175,26 +196,46 @@ class KLSandboxValidator(ast.NodeVisitor):
         if isinstance(node, self.DISALLOWED_NODES):
             raise PermissionError(f"Security Alert: Disallowed construct '{type(node).__name__}'")
 
-        if isinstance(node, ast.Attribute) and (node.attr.startswith("_") or node.attr in ("clear", "update", "pop", "popitem", "setdefault")):
-            raise PermissionError(f"Security Alert: Blocked attribute access/mutation '{node.attr}'")
+        if isinstance(node, ast.Attribute) and (
+            self.expr_only or node.attr.startswith("_") or node.attr in self.BLOCKED_ATTRS
+        ):
+            raise PermissionError(f"Security Alert: Blocked attribute access '{node.attr}'")
 
         if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Store):
             raise PermissionError("Security Alert: Direct subscript mutation blocked")
 
-        if isinstance(node, ast.Name) and node.id in ("__builtins__", "eval", "exec", "open", "compile", "getattr", "setattr", "delattr"):
+        if isinstance(node, ast.Name) and node.id in self.RESTRICTED_NAMES:
             raise PermissionError(f"Security Alert: Restricted identifier '{node.id}'")
+
+        if isinstance(node, ast.Call) and (
+            not isinstance(node.func, ast.Name) or node.func.id not in self.ALLOWED_CALLS
+        ):
+            func_name = getattr(node.func, "id", type(node.func).__name__)
+            raise PermissionError(f"Security Alert: Disallowed function call '{func_name}'")
 
         if isinstance(node, ast.BinOp):
             if isinstance(node.op, ast.Pow):
                 for operand in (node.left, node.right):
                     if isinstance(operand, ast.BinOp) and isinstance(operand.op, ast.Pow):
                         raise PermissionError("Resource Limit: Nested exponentiation blocked")
-                    if isinstance(operand, ast.Constant) and isinstance(operand.value, (int, float)) and operand.value > 16:
-                        raise PermissionError(f"Resource Limit: Exponent constant ({operand.value}) exceeds safety cap (16)")
+                    if (
+                        isinstance(operand, ast.Constant)
+                        and isinstance(operand.value, (int, float))
+                        and operand.value > 16
+                    ):
+                        raise PermissionError(
+                            f"Resource Limit: Exponent constant ({operand.value}) exceeds safety cap (16)"
+                        )
             elif isinstance(node.op, ast.Mult):
                 for operand in (node.left, node.right):
-                    if isinstance(operand, ast.Constant) and isinstance(operand.value, (int, float)) and operand.value >= 100:
-                        raise PermissionError("Resource Limit: Multiplication constant ({operand.value}) exceeds safety cap")
+                    if (
+                        isinstance(operand, ast.Constant)
+                        and isinstance(operand.value, (int, float))
+                        and operand.value >= 100
+                    ):
+                        raise PermissionError(
+                            f"Resource Limit: Multiplication constant ({operand.value}) exceeds safety cap"
+                        )
 
         super().visit(node)
         self.current_depth -= 1
@@ -205,13 +246,148 @@ class KLCapabilitySandbox:
         "abs": abs, "round": round, "min": min, "max": max, "len": len,
         "int": int, "float": float, "str": str, "bool": bool
     })
+    _BIN_OPS = MappingProxyType({
+        ast.Add: operator.add,
+        ast.Sub: operator.sub,
+        ast.Mult: operator.mul,
+        ast.Div: operator.truediv,
+        ast.FloorDiv: operator.floordiv,
+        ast.Mod: operator.mod,
+        ast.Pow: operator.pow,
+    })
+    _UNARY_OPS = MappingProxyType({
+        ast.UAdd: operator.pos,
+        ast.USub: operator.neg,
+        ast.Not: operator.not_,
+    })
+    _CMP_OPS = MappingProxyType({
+        ast.Eq: operator.eq,
+        ast.NotEq: operator.ne,
+        ast.Lt: operator.lt,
+        ast.LtE: operator.le,
+        ast.Gt: operator.gt,
+        ast.GtE: operator.ge,
+        ast.In: lambda a, b: a in b,
+        ast.NotIn: lambda a, b: a not in b,
+        ast.Is: operator.is_,
+        ast.IsNot: operator.is_not,
+    })
+
+    @classmethod
+    def _eval_ast_node(cls, node, env: MappingProxyType):
+        if isinstance(node, ast.Expression):
+            return cls._eval_ast_node(node.body, env)
+        if isinstance(node, ast.Constant):
+            return node.value
+        if isinstance(node, ast.Name):
+            if node.id in env:
+                return env[node.id]
+            raise NameError(f"Undefined identifier '{node.id}'")
+        if isinstance(node, ast.UnaryOp):
+            op_fn = cls._UNARY_OPS.get(type(node.op))
+            if op_fn is None:
+                raise PermissionError(f"Disallowed unary operator '{type(node.op).__name__}'")
+            return op_fn(cls._eval_ast_node(node.operand, env))
+        if isinstance(node, ast.BinOp):
+            op_fn = cls._BIN_OPS.get(type(node.op))
+            if op_fn is None:
+                raise PermissionError(f"Disallowed binary operator '{type(node.op).__name__}'")
+            left_val = cls._eval_ast_node(node.left, env)
+            right_val = cls._eval_ast_node(node.right, env)
+            if isinstance(node.op, ast.Mult) and (
+                (
+                    isinstance(left_val, (str, bytes, list, tuple))
+                    and isinstance(right_val, int)
+                    and abs(right_val) >= 100
+                )
+                or (
+                    isinstance(right_val, (str, bytes, list, tuple))
+                    and isinstance(left_val, int)
+                    and abs(left_val) >= 100
+                )
+            ):
+                raise PermissionError("Resource Limit: Sequence repetition exceeds safety cap")
+            return op_fn(left_val, right_val)
+        if isinstance(node, ast.BoolOp):
+            if isinstance(node.op, ast.And):
+                val = True
+                for v in node.values:
+                    val = cls._eval_ast_node(v, env)
+                    if not val:
+                        return val
+                return val
+            if isinstance(node.op, ast.Or):
+                val = False
+                for v in node.values:
+                    val = cls._eval_ast_node(v, env)
+                    if val:
+                        return val
+                return val
+            raise PermissionError(f"Disallowed boolean operator '{type(node.op).__name__}'")
+        if isinstance(node, ast.Compare):
+            left = cls._eval_ast_node(node.left, env)
+            for op_node, comp in zip(node.ops, node.comparators):
+                op_fn = cls._CMP_OPS.get(type(op_node))
+                if op_fn is None:
+                    raise PermissionError(f"Disallowed comparison '{type(op_node).__name__}'")
+                right = cls._eval_ast_node(comp, env)
+                if not op_fn(left, right):
+                    return False
+                left = right
+            return True
+        if isinstance(node, ast.IfExp):
+            cond = cls._eval_ast_node(node.test, env)
+            branch = node.body if cond else node.orelse
+            return cls._eval_ast_node(branch, env)
+        if isinstance(node, ast.List):
+            return [cls._eval_ast_node(e, env) for e in node.elts]
+        if isinstance(node, ast.Tuple):
+            return tuple(cls._eval_ast_node(e, env) for e in node.elts)
+        if isinstance(node, ast.Dict):
+            return {
+                cls._eval_ast_node(k, env): cls._eval_ast_node(v, env)
+                for k, v in zip(node.keys, node.values)
+            }
+        if isinstance(node, ast.Subscript):
+            target = cls._eval_ast_node(node.value, env)
+            if isinstance(node.slice, ast.Slice):
+                lower = cls._eval_ast_node(node.slice.lower, env) if node.slice.lower is not None else None
+                upper = cls._eval_ast_node(node.slice.upper, env) if node.slice.upper is not None else None
+                step = cls._eval_ast_node(node.slice.step, env) if node.slice.step is not None else None
+                return target[slice(lower, upper, step)]
+            idx = cls._eval_ast_node(node.slice, env)
+            return target[idx]
+        if isinstance(node, ast.Call):
+            if not isinstance(node.func, ast.Name) or node.func.id not in KLSandboxValidator.ALLOWED_CALLS:
+                raise PermissionError("Security Alert: Disallowed function call")
+            fn = env[node.func.id]
+            args = [cls._eval_ast_node(a, env) for a in node.args]
+            kwargs = {kw.arg: cls._eval_ast_node(kw.value, env) for kw in node.keywords if kw.arg is not None}
+            return fn(*args, **kwargs)
+        raise PermissionError(f"Security Alert: Unsupported AST node '{type(node).__name__}'")
+
+    @classmethod
+    def eval_expr(cls, expr_str: str, scope: dict):
+        """Parses, AST-validates, and interprets a single KL expression with zero raw eval()."""
+        try:
+            tree = ast.parse(expr_str, mode="eval")
+        except Exception as e:  # noqa: BLE001
+            raise SyntaxError(f"Sandbox expression parse error: {e!s}")
+
+        validator = KLSandboxValidator(expr_only=True)
+        validator.visit(tree)
+
+        env_dict = dict(scope)
+        env_dict.update(cls.SAFE_BUILTINS)
+        env_dict.update({"KLDecimal": KLDecimal, "True": True, "False": False, "None": None})
+        return cls._eval_ast_node(tree, MappingProxyType(env_dict))
 
     @classmethod
     def execute(cls, code_str: str, context: dict):
         try:
             tree = ast.parse(code_str)
-        except Exception as e:
-            raise SyntaxError(f"Sandbox parse error: {str(e)}")
+        except Exception as e:  # noqa: BLE001
+            raise SyntaxError(f"Sandbox parse error: {e!s}")
 
         validator = KLSandboxValidator()
         validator.visit(tree)
@@ -219,7 +395,7 @@ class KLCapabilitySandbox:
         immutable_ctx = MappingProxyType(copy.deepcopy(context))
         isolated_scope = {"context": immutable_ctx, "result": None}
 
-        exec(
+        exec(  # noqa: S102
             compile(tree, "<kl_sandbox>", "exec"),
             {"__builtins__": cls.SAFE_BUILTINS},
             isolated_scope
@@ -309,12 +485,14 @@ class KLCodec:
         return val_offset
 
     @classmethod
-    def serialize_frame(cls, schema_name: str, fields_data: dict, schema_meta: list = None) -> bytes:
+    def serialize_frame(
+        cls, schema_name: str, fields_data: dict, schema_meta: list | None = None
+    ) -> bytes:
         if not re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', schema_name):
             raise ValueError(f"Invalid schema identifier: '{schema_name}'")
 
         if schema_meta is None:
-            sorted_keys = sorted(list(fields_data.keys()))
+            sorted_keys = sorted(fields_data.keys())
             schema_meta = [{"tag": idx + 1, "name": k, "type": cls.get_canonical_type(fields_data[k])} for idx, k in enumerate(sorted_keys)]
 
         num_fields = len(schema_meta)
@@ -356,86 +534,145 @@ class KLCodec:
         frame_prefix = struct.pack("!II", len(core_payload), 0x00000000)
         return frame_prefix + bytes(core_payload)
 
+    @staticmethod
+    def _align8(offset: int) -> int:
+        return offset + ((8 - (offset % 8)) % 8)
+
     @classmethod
-    def unpack_value(cls, frame: bytes, field_offset: int, ftype: str, buf_len: int):
+    def _unpack_value_with_end(cls, frame: bytes, field_offset: int, ftype: str, buf_len: int):
         if field_offset == 0 or field_offset >= buf_len:
-            return None
+            return None, field_offset
 
         try:
             if ftype in ("bool", "Bool"):
-                return frame[field_offset] == 1
+                if field_offset + 1 > buf_len:
+                    raise ValueError("Bool field truncated")
+                return (frame[field_offset] == 1), field_offset + 1
             elif ftype in ("int", "Int"):
-                return struct.unpack("<q", frame[field_offset:field_offset+8])[0]
+                if field_offset + 8 > buf_len:
+                    raise ValueError("Int field truncated")
+                return struct.unpack("<q", frame[field_offset:field_offset+8])[0], field_offset + 8
             elif ftype in ("float", "Float"):
-                return struct.unpack("<d", frame[field_offset:field_offset+8])[0]
+                if field_offset + 8 > buf_len:
+                    raise ValueError("Float field truncated")
+                return struct.unpack("<d", frame[field_offset:field_offset+8])[0], field_offset + 8
             elif ftype in ("decimal", "Decimal"):
+                if field_offset + 9 > buf_len:
+                    raise ValueError("Decimal field truncated")
                 mantissa, scale = struct.unpack("<qB", frame[field_offset:field_offset+9])
-                return KLDecimal.from_raw(mantissa, scale)
+                return KLDecimal.from_raw(mantissa, scale), field_offset + 9
             elif ftype in ("str", "String"):
+                if field_offset + 4 > buf_len:
+                    raise ValueError("String length header truncated")
                 s_len = struct.unpack("<I", frame[field_offset:field_offset+4])[0]
-                return frame[field_offset+4:field_offset+4+s_len].decode('utf-8', errors='replace')
+                if field_offset + 4 + s_len > buf_len:
+                    raise ValueError("String payload truncated")
+                val = frame[field_offset+4:field_offset+4+s_len].decode('utf-8', errors='replace')
+                return val, field_offset + 4 + s_len
             elif ftype.startswith("Optional<") and ftype.endswith(">"):
                 inner_type = ftype[9:-1].strip()
-                return cls.unpack_value(frame, field_offset, inner_type, buf_len)
+                return cls._unpack_value_with_end(frame, field_offset, inner_type, buf_len)
             elif ftype.startswith("List<") and ftype.endswith(">"):
                 elem_type = ftype[5:-1].strip()
+                if field_offset + 4 > buf_len:
+                    raise ValueError("List count header truncated")
                 count = struct.unpack("<I", frame[field_offset:field_offset+4])[0]
+                if count > (buf_len - field_offset):
+                    raise ValueError("Corrupted List element count exceeds frame bounds")
                 res = []
                 curr = field_offset + 4
                 for _ in range(count):
-                    item = cls.unpack_value(frame, curr, elem_type, buf_len)
+                    curr = cls._align8(curr)
+                    if curr >= buf_len:
+                        raise ValueError("Corrupted List element offset out of bounds")
+                    item, curr = cls._unpack_value_with_end(frame, curr, elem_type, buf_len)
                     res.append(item)
-                    if elem_type in ("int", "Int", "float", "Float"): curr += 8
-                    elif elem_type in ("decimal", "Decimal"): curr += 9
-                    elif elem_type in ("bool", "Bool"): curr += 1
-                    elif elem_type in ("str", "String"):
-                        slen = struct.unpack("<I", frame[curr:curr+4])[0]
-                        curr += 4 + slen
-                return res
+                return res, curr
             elif ftype.startswith("Map<") and ftype.endswith(">"):
                 inner = ftype[4:-1].strip()
                 k_type, v_type = [p.strip() for p in inner.split(',', 1)]
+                if field_offset + 4 > buf_len:
+                    raise ValueError("Map count header truncated")
                 count = struct.unpack("<I", frame[field_offset:field_offset+4])[0]
+                if count > (buf_len - field_offset):
+                    raise ValueError("Corrupted Map entry count exceeds frame bounds")
                 res = {}
                 curr = field_offset + 4
                 for _ in range(count):
-                    k = cls.unpack_value(frame, curr, k_type, buf_len)
-                    if k_type in ("str", "String"):
-                        slen = struct.unpack("<I", frame[curr:curr+4])[0]
-                        curr += 4 + slen
-                    else: curr += 8
-                    v = cls.unpack_value(frame, curr, v_type, buf_len)
-                    if v_type in ("str", "String"):
-                        slen = struct.unpack("<I", frame[curr:curr+4])[0]
-                        curr += 4 + slen
-                    else: curr += 8
+                    curr = cls._align8(curr)
+                    if curr >= buf_len:
+                        raise ValueError("Corrupted Map key offset out of bounds")
+                    k, curr = cls._unpack_value_with_end(frame, curr, k_type, buf_len)
+                    curr = cls._align8(curr)
+                    if curr >= buf_len:
+                        raise ValueError("Corrupted Map value offset out of bounds")
+                    v, curr = cls._unpack_value_with_end(frame, curr, v_type, buf_len)
                     res[k] = v
-                return res
+                return res, curr
 
+            if field_offset + 4 > buf_len:
+                raise ValueError("Payload length header truncated")
             s_len = struct.unpack("<I", frame[field_offset:field_offset+4])[0]
-            return frame[field_offset+4:field_offset+4+s_len].decode('utf-8', errors='replace')
+            if field_offset + 4 + s_len > buf_len:
+                raise ValueError("Payload bytes truncated")
+            val = frame[field_offset+4:field_offset+4+s_len].decode('utf-8', errors='replace')
+            return val, field_offset + 4 + s_len
         except (struct.error, IndexError) as e:
-            raise ValueError(f"Corrupted field payload truncation: {str(e)}")
+            raise ValueError(f"Corrupted field payload truncation: {e!s}")
 
     @classmethod
-    def read_field_by_tag(cls, framed_bytes: bytes, target_tag: int, field_type: str = "String", expected_seal: bytes = None):
+    def unpack_value(cls, frame: bytes, field_offset: int, ftype: str, buf_len: int):
+        val, _ = cls._unpack_value_with_end(frame, field_offset, ftype, buf_len)
+        return val
+
+    @classmethod
+    def verify_seal(cls, framed_bytes: bytes, expected_seal: bytes) -> bool:
+        """Checks whether a framed .klb packet matches the expected 32-byte SHA-256 schema seal."""
+        if not isinstance(framed_bytes, (bytes, bytearray)) or len(framed_bytes) < 52:
+            return False
+        frame = framed_bytes[8:]
+        if frame[:3] != cls.MAGIC or frame[3] != cls.VERSION:
+            return False
+        expected_bytes = bytes.fromhex(expected_seal) if isinstance(expected_seal, str) else bytes(expected_seal)
+        if len(expected_bytes) != 32:
+            return False
+        return hmac.compare_digest(frame[4:36], expected_bytes)
+
+    @classmethod
+    def read_field_by_tag(
+        cls,
+        framed_bytes: bytes,
+        target_tag: int,
+        field_type: str = "String",
+        expected_seal: bytes | None = None,
+    ):
         try:
-            if not isinstance(framed_bytes, (bytes, bytearray)) or len(framed_bytes) < 44:
+            if not isinstance(framed_bytes, (bytes, bytearray)) or len(framed_bytes) < 52:
                 raise ValueError("Corrupt framed packet: Header underflow")
 
             frame_len = struct.unpack("!I", framed_bytes[:4])[0]
             frame = framed_bytes[8:]
-            if len(frame) != frame_len:
+            if len(frame) != frame_len or len(frame) < 44:
                 raise ValueError("Packet fragmentation fault: Byte length mismatch")
 
+            if frame[:3] != cls.MAGIC:
+                raise ValueError("Corrupt framed packet: Invalid KL magic header")
+            if frame[3] != cls.VERSION:
+                raise ValueError(f"Unsupported KL frame version: {frame[3]}")
+
+            if expected_seal is not None:
+                expected_bytes = bytes.fromhex(expected_seal) if isinstance(expected_seal, str) else bytes(expected_seal)
+                if len(expected_bytes) != 32 or not hmac.compare_digest(frame[4:36], expected_bytes):
+                    raise ValueError("Schema seal verification failed: SHA-256 mismatch")
+
             vtable_size, num_fields = struct.unpack("<IH", frame[36:42])
+            if vtable_size < 44 or vtable_size > len(frame) or (44 + num_fields * 8) > vtable_size:
+                raise ValueError("Corrupt framed packet: Invalid VTable bounds")
 
             tag_map = {}
             for i in range(num_fields):
                 entry_pos = 44 + (i * 8)
-                if entry_pos + 8 > vtable_size or entry_pos + 8 > len(frame):
-                    break
-                tag, pad, off = struct.unpack("<HHI", frame[entry_pos:entry_pos+8])
+                tag, _pad, off = struct.unpack("<HHI", frame[entry_pos:entry_pos+8])
                 tag_map[tag] = off
 
             if target_tag in tag_map:
@@ -447,14 +684,14 @@ class KLCodec:
 
             return None
         except (struct.error, IndexError) as e:
-            raise ValueError(f"Corrupt framed packet: Binary payload truncation or alignment error ({str(e)})")
+            raise ValueError(f"Corrupt framed packet: Binary payload truncation or alignment error ({e!s})")
 
 
 # ------------------------------------------------------------------------------
 # 4. FULL STATEMENT PARSER & AST COMPILER
 # ------------------------------------------------------------------------------
 class KLCompiler:
-    VALID_TYPES = {"String", "Float", "Int", "Bool", "Decimal", "Optional", "List", "Map"}
+    VALID_TYPES = frozenset({"String", "Float", "Int", "Bool", "Decimal", "Optional", "List", "Map"})
 
     @classmethod
     def split_field_tokens(cls, fields_str: str) -> list:
@@ -748,7 +985,7 @@ class {s_name}:
 # 5. W3C WEBASSEMBLY MICRO-EMITTER
 # ------------------------------------------------------------------------------
 class KLWasmEmitter:
-    OP_MAP = {"<": 0x5D, "<=": 0x5F, ">": 0x5E, ">=": 0x60, "==": 0x5B, "!=": 0x5C}
+    OP_MAP = MappingProxyType({"<": 0x5D, "<=": 0x5F, ">": 0x5E, ">=": 0x60, "==": 0x5B, "!=": 0x5C})
 
     @classmethod
     def emit_guard_module(cls, threshold: float, op: str = "<") -> bytes:
@@ -797,32 +1034,28 @@ class KLActionRunner:
         clean_expr = re.sub(r'\bfalse\b', 'False', clean_expr)
         clean_expr = re.sub(r'\bnull\b', 'None', clean_expr)
 
-        struct_match = re.match(r'^([A-Za-z_][A-Za-z0-9_]*)\s*\((.*)\)$', clean_expr, re.DOTALL)
-        if struct_match and struct_match.group(1) not in ("abs", "round", "min", "max", "len", "int", "float", "str", "bool", "KLDecimal"):
+        struct_match = re.match(r'^([A-Z][A-Za-z0-9_]*)\s*\((.*)\)$', clean_expr, re.DOTALL)
+        if struct_match and struct_match.group(1) not in KLSandboxValidator.ALLOWED_CALLS:
             s_name = struct_match.group(1)
             args_str = struct_match.group(2)
-            kwargs = {}
-            for arg in args_str.split(','):
-                if '=' in arg:
+            parts = [p.strip() for p in args_str.split(',') if p.strip()]
+            if parts and all('=' in p for p in parts):
+                kwargs = {}
+                for arg in parts:
                     k, v = [p.strip() for p in arg.split('=', 1)]
                     kwargs[k] = cls._evaluate_expr(v, scope)
-            kwargs["__schema__"] = s_name
-            return kwargs
+                kwargs["__schema__"] = s_name
+                return kwargs
 
         param_name = scope.get("__param_name__", "req")
         if param_name:
             clean_expr = re.sub(rf'\b{param_name}\.([A-Za-z_][A-Za-z0-9_]*)', r'\1', clean_expr)
 
-        safe_builtins = {
-            "abs": abs, "round": round, "min": min, "max": max, "len": len,
-            "int": int, "float": float, "str": str, "bool": bool,
-            "KLDecimal": KLDecimal,
-            "True": True, "False": False, "None": None
-        }
-
         try:
-            return eval(clean_expr, {"__builtins__": safe_builtins}, scope)
-        except Exception as e:
+            return KLCapabilitySandbox.eval_expr(clean_expr, scope)
+        except PermissionError:
+            raise
+        except Exception as e:  # noqa: BLE001
             raise RuntimeError(f"Expression evaluation error on '{expr}' (normalized: '{clean_expr}'): {e}")
 
     @classmethod

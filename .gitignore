@@ -1,0 +1,37 @@
+# Byte-compiled / Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Packaging & distribution
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Test & linter caches
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Generated KL build outputs from examples
+examples/*.py
+!examples/06_ai_agent_mcp_demo.py
+examples/*.rs
+examples/*.ts
+examples/*.go
+examples/*.json
+examples/*.klb
+examples/*.wasm
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

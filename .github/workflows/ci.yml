@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.10", "3.12"]
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Set up Node.js (for WASM verification)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install package and dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Lint with ruff
+        run: python -m ruff check .
+
+      - name: Run pytest suite
+        run: pytest -v
+
+      - name: Run CLI test suite and benchmark smoke check
+        run: |
+          kl test
+          python benchmarks/run_bench.py --iterations 2000 --fuzz-cases 1000
+
+      - name: Verify emitted WASM guard executes in Node.js V8
+        run: |
+          python -c "import pathlib, shutil, subprocess, tempfile; d = pathlib.Path(tempfile.mkdtemp()); src = d / '01_ai_guard.kl'; shutil.copyfile('examples/01_ai_guard.kl', src); subprocess.run(['kl', 'build', str(src)], check=True); js = d / 'check.mjs'; js.write_text('import fs from \"node:fs\";\nconst buf = fs.readFileSync(process.argv[1]);\nconst { instance } = await WebAssembly.instantiate(buf);\nconst ok = instance.exports.validate_guard(0.5);\nconst fail = instance.exports.validate_guard(0.95);\nconsole.log({ ok, fail });\nif (ok !== 1 || fail !== 0) process.exit(1);\n'); subprocess.run(['node', str(js), str(d / '01_ai_guard.wasm')], check=True); shutil.rmtree(d)"

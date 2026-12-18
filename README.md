@@ -1,181 +1,135 @@
-# ⚡ KL (`.kl`) - Universal AI Agent Protocol & Industrial IDL (v10.5)
+# KL-Lang (`kl-engine` v1.0.0)
 
+[![CI](https://github.com/Karthik8639-collab/KL-Lang/actions/workflows/ci.yml/badge.svg)](https://github.com/Karthik8639-collab/KL-Lang/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
-[![Specification Audit](https://img.shields.io/badge/Specification%20Audit-13%2F13%20Passed-brightgreen.svg)]()
-[![Fuzz Resilience](https://img.shields.io/badge/Fuzzing-50k%20Zero%20Fault-purple.svg)]()
-[![WASM Micro Core](https://img.shields.io/badge/WASM-62%20Bytes%20(W3C%20Valid)-success.svg)]()
-[![Multi-Target CodeGen](https://img.shields.io/badge/Code%20Gen-Py%20%7C%20Rust%20%7C%20TS%20%7C%20Go-orange.svg)]()
+[![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/)
 
-> **KL (`.kl`)** is an industrial Interface Definition Language (IDL), 8-byte aligned tagged VTable wire protocol, and sandboxed AI action execution engine. It is engineered specifically for **Autonomous AI Agents, Anthropic Model Context Protocol (MCP) Tools, OpenAI Function Calling, LangChain, and Zero-Trust Cloud Microservices**.
+**KL (`.kl`)** is a zero-dependency Python Interface Definition Language (IDL), 8-byte aligned tagged VTable wire codec (`.klb`), fixed-point `KLDecimal` runtime, and AST-sandboxed action evaluator for constraining AI agent tool calls (OpenAI Function Calling, Anthropic MCP, and LangChain wrappers).
 
 ---
 
-## 📜 Evolutionary Journey (From v1.0 to v10.5 Protocol Standard)
+## Key Capabilities
 
-| Version Range | Core Architecture & Feature Focus | Key Attributes & Capabilities |
-| :--- | :--- | :--- |
-| **v1.0 – v8.0** | Dynamic Scripting | Unsafe Heap Alloc |
-| **v9.0 – v9.1** | Action VM & Codec | Fixed Offsets & Seals |
-| **v10.0 – v10.5** | AI Agent Protocol IDL | MCP & Multi-Target |
-
-
-
-* **v1.0 – v8.0 (Experimental Phase):** Early dynamic scripting engine. Suffered from heap allocation overhead, floating-point precision drift, and unbounded execution risks.
-* **v9.0 – v9.1 (VTable & Action VM Phase):** Introduced 8-byte word alignment, 32-byte cryptographic SHA-256 schema seals, and the AST Capability Sandbox (`KLSandboxValidator`).
-* **v10.0 – v10.5 (Industrial Protocol Standard):** Refactored KL into a **Specialized IDL and Wire Protocol (Path A)** for AI Agents and Microservices. Added fixed-point `Decimal` scalars, `Optional<T>`, `List<T>`, `Map<K,V>`, multi-language code generators (Python, Rust, TypeScript, Go), OpenAI Function Calling exports, Anthropic MCP adapters, 1-line LangChain tools (`kl/frameworks.py`), and a fast JSON/REST transcoder gateway.
+1. **AST-Validated Action Sandbox (`KLCapabilitySandbox`):** Parses and interprets `GUARD`, `LET`, and `RETURN` expressions directly via Python's `ast` module with node/depth budgets (`<= 200` nodes, `<= 15` depth), bounded exponentiation (`<= 16`), bounded multiplication (`< 100`), and blocked dunder/attribute/import access—with zero raw `eval()` in `KLActionRunner`.
+2. **Fixed-Point `KLDecimal` Scalar:** 64-bit signed mantissa + 8-bit scale factor backed by `decimal.Decimal` (`KLDecimal("0.1") + KLDecimal("0.2") == KLDecimal("0.3")`).
+3. **Tagged VTable Binary Frame (`.klb`) with SHA-256 Schema Seal:** Encodes `@1`, `@2` tagged fields at 8-byte aligned offsets, embeds a 32-byte SHA-256 schema hash in the frame header, supports forward/backward schema evolution, and verifies `expected_seal` on decode (`KLCodec.read_field_by_tag` / `KLCodec.verify_seal`).
+4. **Multi-Target Export & Micro-WASM Guard:** Emits Python dataclasses, Rust `serde` structs, TypeScript interfaces, Go structs, OpenAI tool JSON, Anthropic MCP tool JSON, and a W3C-valid 62-byte WebAssembly `validate_guard(f32) -> i32` module (`KLWasmEmitter`).
 
 ---
 
-## 🌟 Why KL? (Solving the AI Agent Security & Serialization Crisis)
+## Repository Structure
 
-Modern LLM tool calling and microservice architectures face critical bottlenecks:
-* **The AI Injection Hazard:** Executing untrusted LLM tool calls directly in Python or Node.js risks remote code execution (RCE) and system crashes.
-* **Serialization & Token Bloat:** Plain-text JSON payloads waste 60%–75% of network bandwidth re-transmitting field keys on every call and inflating LLM context tokens.
-* **IEEE-754 Precision Drift:** Standard JSON floating-point numbers distort financial and billing transactions ($0.1 + 0.2 = 0.30000000000000004$).
-
-**KL addresses all three challenges natively:**
-1. **Anti-DoS AST Capability Sandbox:** Enforces strict AST node budgets ($<200$ nodes, $<15$ nesting levels) and blocks file system, network, eval, and multiplier bomb RCE attacks.
-2. **Tag-Based VTable Codec:** Uses Protobuf-style `@1`, `@2` field tags with 8-byte aligned memory offsets, allowing forward/backward schema evolution without breaking legacy readers.
-3. **Native Fixed-Point `Decimal` Scalar:** 64-bit mantissa + 8-bit scale factor eliminates floating-point drift ($0.1 + 0.2 = 0.3$ exact, $\$12,685.00$ exact).
-4. **Multi-Target Code Generation:** A single `.kl` file compiles into Python Dataclasses, Rust Serde Structs, TypeScript Interfaces, Go Structs, `.klb` zero-copy binary frames with real domain payloads, and W3C WebAssembly (`.wasm`).
-
----
-
-## 📖 Language Keywords & Complete Grammar Reference
-
-KL uses a strict, deterministic syntax designed for high-speed compilation, human readability, and safe execution.
-
-| Keyword | Category | Functional Purpose & Behavior |
-| :--- | :--- | :--- |
-| `SCHEMA` | Declaration | Defines an immutable, tag-numbered data structure (e.g. `@1 id: String`). |
-| `ACTION` | Execution | Defines a sandboxed function executing sequential `GUARD`, `LET`, and `RETURN` logic. |
-| `GUARD` | Verification | Pre-execution boundary check evaluated before action logic. |
-| `ELSE FAIL` | Exception | Aborts execution with a machine-readable error code (e.g. `FAIL(UnauthorizedOrigin, "Msg")`). |
-| `LET` | Binding | Binds an immutable local variable within an action execution scope. |
-| `RETURN` | Output | Evaluates and returns a schema object, scalar value, or boolean result. |
-
-### Built-in Native Types
-* `String`: UTF-8 dynamic text with 32-bit unsigned length prefix (`<I`).
-* `Int`: 64-bit signed little-endian integer (`<q`).
-* `Float`: 64-bit IEEE-754 double-precision float (`<d`).
-* `Bool`: 8-bit single-byte boolean flag (`0x01` / `0x00`).
-* `Decimal`: Fixed-point scalar with 64-bit mantissa (`<q`) + 8-bit scale factor (`<B`).
-* `Optional<T>`: Absent values represented by zeroed offset sentinels (`0x00000000`).
-* `List<T>`: Homogeneous list descriptor.
-* `Map<K, V>`: Tagged key-value map descriptor.
+| Path | Role |
+|---|---|
+| `kl/engine.py` | `KLDecimal`, `KLSandboxValidator`, `KLCapabilitySandbox`, `KLCodec`, `KLCompiler`, `KLWasmEmitter`, `KLActionRunner` |
+| `kl/agent_bridge.py` | OpenAI Function Calling & Anthropic MCP schema exporters + guarded execution |
+| `kl/gateway.py` | JSON ↔ `.klb` binary transcoder with SHA-256 seal verification |
+| `kl/frameworks.py` | `KLLangChainTool` and `KLOpenAIAdapter` wrappers |
+| `kl/cli.py` | CLI entry point (`kl build <file.kl>`, `kl test`) |
+| `examples/` | `.kl` contracts (`01_ai_guard.kl`–`04_iot_settlement.kl`) and `06_ai_agent_mcp_demo.py` |
+| `tests/test_kl_core.py` | `pytest` unit, security-escape, seal-tamper, and collection-alignment tests |
+| `benchmarks/run_bench.py` | Reproducible throughput, memory, and deterministic fuzzing script |
 
 ---
 
-## 🏗️ Architecture & Target Output Matrix
+## Quickstart
 
-Compiling a `.kl` contract (`python kl/cli.py build contract.kl`) generates **8 production target artifacts**:
-
-| Generated Target File | Target Audience / Use Case |
-| :--- | :--- |
-| **`contract_schema.py`** | Type-safe Python Dataclass with native binary packing/unpacking helpers. |
-| **`contract_schema.rs`** | Serde-compatible Rust `struct` definition for high-performance systems. |
-| **`contract_schema.ts`** | TypeScript Interface definition with field tag documentation. |
-| **`contract_schema.go`** | Go `struct` definition with field tags (`json:"..." kl:"@1"`). |
-| **`contract_openai.json`** | Valid OpenAI Function Calling Tool Schema for GPT-4/GPT-3.5 tools. |
-| **`contract_mcp.json`** | Valid Anthropic Model Context Protocol (MCP) tool definition for Claude agents. |
-| **`contract.klb`** | 8-byte aligned tagged VTable binary frame with 32-byte SHA-256 cryptographic seal. |
-| **`contract.wasm`** | W3C-compliant WebAssembly bytecode for sub-microsecond edge guard evaluation. |
-
----
-
-## 📊 Industry Benchmark Comparison
-
-| Metric / Feature | JSON-RPC (MCP) | Python (FastAPI) | Google Protobuf | **KL Protocol Engine v10.5** |
-| :--- | :--- | :--- | :--- | :--- |
-| **Primary Focus** | Text tool calling | Dynamic web apps | Wire serialization | **AI Agent IDL & Wire Protocol** |
-| **Deserialization Paradigm**| Full text scan | Full unpack/alloc | Full unpack required | **$O(1)$ Tagged VTable Offsets** |
-| **Cryptographic Schema Seal**| ❌ None | ❌ None | ❌ None | **✅ 32-Byte SHA-256 Signature Seal** |
-| **Numeric Precision** | IEEE-754 floats | IEEE-754 floats | IEEE-754 floats | **✅ Fixed-point 64-bit mantissa + scale** |
-| **Action Execution Runtime**| ❌ External | ❌ Dynamic | ❌ Data schema only | **✅ Anti-DoS Sandboxed Action VM** |
-| **Schema Evolution** | Manual parsing | Pydantic model | Field tags | **✅ Tag-Based Out-of-Order VTable** |
-| **Code Generation** | Manual JSON | Pydantic | C++, Java, Py, Go | **✅ Python, Rust, TS, Go, OpenAI, MCP, WASM** |
-
----
-
-## 🔬 Empirical Verification & Fuzz Audit Results
-
-The KL v10.5 protocol engine was subjected to 50,000 corrupted payload fuzzing packets and high-throughput execution audits:
-
-```text
-================================================================================
-           KL v10.5 INDUSTRIAL ADVERSARIAL STRESS & FUZZ TEST SUITE           
-================================================================================
-
-[TIER 1] 50,000 PACKET ADVERSARIAL FUZZING (BYTE MUTATION & BIT FLIPS)
-  * Packets Fuzzed: 50,044
-  * Safe Traps & Interceptions: 50,044 / 50,044 (100.00% safe handling)
-
-[TIER 2] SCHEMA EVOLUTION & COMPATIBILITY STRESS
-  * Out-of-order tag resolution: PASSED
-  * Forward Compatibility (v1 reader skipping tag 6): PASSED
-  * Backward Compatibility (missing optional tag 5 returns None): PASSED
-
-[TIER 3] DECIMAL FIXED-POINT PRECISION STRESS
-  * IEEE-754 Precision Fix (0.1d + 0.2d == 0.3d): PASSED
-  * Complex Billing Calculation ($12,685.00 exact): PASSED
-
-[TIER 4] HIGH-THROUGHPUT LOAD & HEAP ALLOCATION TEST (100,000 ITERATIONS)
-  * Serialized & Executed 100,000 frames in 4.908 seconds
-  * Throughput Rate: 20,377 frames/sec (Python runtime)
-  * GC Overhead / Memory Leak Check: CLEAN (0 growth, <0.033 MB peak heap)
-
-================================================================================
-STRESS TEST AUDIT VERDICT: 100% SUCCESSFUL (0 CRASHES / 0 DRIFT / 0 LEAKS)
-================================================================================
-
-💻 Cross-Domain Code Examples & AI Tool Integration
-1. 1-Line LangChain AI Agent Tool Wrapper (kl/frameworks.py)
-python
-
-
-from kl.frameworks import KLLangChainTool
-# Wrap any KL contract into a sandboxed LangChain tool in 1 line
-lc_tool = KLLangChainTool(kl_contract_source)
-result = lc_tool.run(account_id="acc_100", amount="1000.00", fee_rate="0.05", authorized=True)
-print(result) # {'status': 'SUCCESS', 'result': '950.00'}
-2. End-to-End AI Agent Tool Execution (examples/06_ai_agent_mcp_demo.py)
-python
-
-
-from kl.engine import KLCompiler
-from kl.agent_bridge import KLAgentBridge
-from kl.gateway import KLGateway
-# 1. Parse KL Contract
-parsed = KLCompiler.parse_kl_source(contract_code)
-# 2. Export Anthropic MCP Tool Definition
-mcp_tool = KLAgentBridge.export_mcp_tool_definition(parsed)
-# 3. Process LLM Tool Invocation via JSON Gateway Transcoder
-raw_llm_json = {
-    "account_id": "acc_100",
-    "amount": "1000.00",
-    "fee_rate": "0.05",
-    "authorized": True
-}
-klb_bytes, result = KLGateway.process_json_action(parsed, raw_llm_json)
-print(result) # {'status': 'SUCCESS', 'result': '950.00'}
-
-
-```🚀 Getting Started & CLI Commands
-Installation
-bash
+### 1. Install (Zero Third-Party Runtime Dependencies)
+```bash
 git clone https://github.com/Karthik8639-collab/KL-Lang.git
 cd KL-Lang
+pip install -e .
+```
+For running tests and linting locally:
+```bash
+pip install -e ".[dev]"
+```
 
-CLI Toolchain Execution
-bash
+### 2. Run Tests
+```bash
+pytest -v
+python -m kl test
+# Or using the installed console script (if Python's Scripts directory is on PATH):
+kl test
+```
 
-# 1. Run the 13-point formal specification audit suite
-python kl/cli.py test
-# 2. Build any .kl contract into Python, Rust, TS, Go, OpenAI, MCP, .klb, and .wasm
-python kl/cli.py build examples/01_ai_guard.kl
-# 3. Run the AI Agent Anthropic MCP & Gateway Transcoder demo
+> **Windows note:** If `kl` is not recognized after `pip install -e .`, either add Python's `Scripts` directory to `PATH` or run `python -m kl ...` (`python -m kl.cli ...`).
+
+### 3. Compile a `.kl` Contract & Run the MCP Demo
+```bash
+python -m kl build examples/01_ai_guard.kl
 python examples/06_ai_agent_mcp_demo.py
+```
 
+### 4. Python Library Usage
+```python
+from kl import KLCompiler, KLGateway
 
-📄 License
-This project is open-source and licensed under the Apache License 2.0.
+contract = """
+SCHEMA TransferFundsRequest {
+    @1 sender_account: String,
+    @2 recipient_account: String,
+    @3 amount: Decimal,
+    @4 authorized_by_user: Bool
+}
+
+ACTION ExecuteTransfer(req: TransferFundsRequest) -> Result<Decimal, TransferError> {
+    GUARD req.amount > 0.0d ELSE FAIL(InvalidAmount, "Amount must be positive");
+    GUARD req.authorized_by_user == true ELSE FAIL(UserUnconfirmed, "Authorization required");
+    LET fee = req.amount * 0.015d;
+    RETURN req.amount - fee;
+}
+"""
+
+parsed = KLCompiler.parse_kl_source(contract)
+klb_bytes, result = KLGateway.process_json_action(parsed, {
+    "sender_account": "usr_9918",
+    "recipient_account": "usr_4021",
+    "amount": "1000.00",
+    "authorized_by_user": True,
+})
+print(len(klb_bytes), result)
+```
+
+---
+
+## Reproducible Benchmark & Fuzz Results
+
+Run locally with:
+```bash
+python benchmarks/run_bench.py
+```
+
+Measured output (`Python 3.14.7` on Windows AMD64):
+```text
+========================================================================
+KL-Lang v1.0.0 Reproducible Benchmark & Fuzz Report
+========================================================================
+Environment   : Python 3.14.7 on Windows (AMD64)
+Wire Size     : .klb = 137 bytes (incl. 32B SHA-256 seal) | compact JSON = 85 bytes
+Decimal Check : KLDecimal('0.1') + KLDecimal('0.2') == KLDecimal('0.3') (exact)
+Throughput    : 10,000 serialize+verify+execute cycles in 12.205s (819 ops/sec)
+Peak Python   : 0.037 MB (tracemalloc traced peak)
+Fuzz (seed=42): 5,000/5,000 controlled | 0 unhandled exceptions
+========================================================================
+```
+
+**Why these numbers look like this:**
+* **Wire Size (`137B` `.klb` vs `85B` JSON):** Every `.klb` packet carries a fixed 8-byte frame prefix + 44-byte header (including the 32-byte SHA-256 schema seal) + 8 bytes per VTable slot. On a small 4-field payload, that fixed integrity/offset framing makes `.klb` larger than compact JSON; the tradeoff is $O(1)$ tag-offset lookup and tamper-evident schema sealing rather than minimum byte size on tiny records.
+* **Throughput (`819 ops/sec`):** Each benchmark iteration executes a full end-to-end cycle in pure Python—serializing `.klb`, verifying the 32-byte SHA-256 seal, decoding the field, re-parsing the action expression AST, validating node/depth/compute caps, and interpreting the AST nodes (`tracemalloc` active)—prioritizing sandbox safety and zero C-extensions over raw data-plane throughput.
+
+---
+
+## Limitations
+
+* **Regex-Based `.kl` Parser:** `KLCompiler.parse_kl_source()` parses a single `SCHEMA` + single-parameter `ACTION` per file using regular expressions rather than a full lexer/grammar. Multi-parameter actions or nested blocks are not fully supported.
+* **Pure-Python Execution Throughput:** Because `KLActionRunner` parses and AST-interprets expressions per call in pure Python, full serialize+verify+execute throughput is ~819 ops/sec on a single CPU thread (suited for control-plane tool validation, not high-frequency C/Rust data planes).
+* **Binary Frame Header Overhead on Small Payloads:** Every `.klb` packet carries an 8-byte frame prefix + 44-byte header (including the 32-byte SHA-256 schema seal) + 8 bytes per VTable slot. For small 4-field payloads (`137 bytes`), `.klb` is larger than compact JSON (`85 bytes`).
+* **Single-Threshold WASM Emitter:** `KLWasmEmitter.emit_guard_module()` emits a single `f32` threshold check (`validate_guard`) extracted from the first numeric `GUARD` comparison; it does not compile full `ACTION` bodies or string/decimal logic to WebAssembly.
+* **Generated Target Types Only:** Code generation (`_schema.rs`, `_schema.ts`, `_schema.go`, `_schema.py`) emits data definitions (`struct`/`interface`/`dataclass`), not binary `.klb` codecs in Rust/TS/Go.
+
+---
+
+## License
+
+Licensed under the [Apache License 2.0](LICENSE).
